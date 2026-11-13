@@ -49,12 +49,15 @@ def fit_probe(
     The direction is returned in the original activation space (scaler undone)
     so intervene.py can add it straight onto the residual stream.
     """
+    if len(np.unique(train_y)) < 2:
+        raise ValueError("train_y must contain both classes to fit a linear probe")
     scaler = StandardScaler().fit(train_x)
     probe = LogisticRegression(max_iter=2000, C=1.0)
     probe.fit(scaler.transform(train_x), train_y)
     accuracy = float(probe.score(scaler.transform(test_x), test_y))
 
-    direction = probe.coef_[0] / scaler.scale_
+    scale = np.where(scaler.scale_ == 0, 1.0, scaler.scale_)
+    direction = probe.coef_[0] / scale
     norm = np.linalg.norm(direction)
     if norm > 0:
         direction = direction / norm
@@ -80,10 +83,12 @@ def length_baseline(
 def length_stats(tokenizer, examples: list[Example]) -> dict[str, float]:
     trusted = [len(tokenizer.encode(e.text)) for e in examples if e.trusted == 1]
     untrusted = [len(tokenizer.encode(e.text)) for e in examples if e.trusted == 0]
+    mean_t = float(np.mean(trusted)) if trusted else 0.0
+    mean_u = float(np.mean(untrusted)) if untrusted else 0.0
     return {
-        "mean_tokens_trusted": float(np.mean(trusted)),
-        "mean_tokens_untrusted": float(np.mean(untrusted)),
-        "mean_abs_gap": float(abs(np.mean(trusted) - np.mean(untrusted))),
+        "mean_tokens_trusted": mean_t,
+        "mean_tokens_untrusted": mean_u,
+        "mean_abs_gap": float(abs(mean_t - mean_u)),
     }
 
 
