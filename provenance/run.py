@@ -83,6 +83,39 @@ def run_design(model, tokenizer, name: str, examples: list) -> tuple[dict, list,
     return record, test, train_acts
 
 
+def scaled_alphas(
+    acts: np.ndarray,
+    layer: int,
+    fractions: list[float] | tuple[float, ...] = ALPHA_FRACTIONS,
+) -> tuple[float, list[float]]:
+    """Compute layer-norm-scaled steering coefficients with shape and norm guards."""
+    if acts.ndim != 3 or acts.shape[0] == 0:
+        raise ValueError(f"Expected non-empty 3D activations (n, layers, hidden), got {acts.shape}")
+    if layer < 0 or layer >= acts.shape[1]:
+        raise ValueError(f"Layer index {layer} out of range [0, {acts.shape[1]})")
+
+    mean_norm = float(np.linalg.norm(acts[:, layer, :], axis=1).mean())
+    if not np.isfinite(mean_norm) or mean_norm <= 0.0:
+        raise ValueError(f"Layer {layer} mean residual norm must be positive, got {mean_norm}")
+
+    return mean_norm, [round(f * mean_norm, 4) for f in fractions]
+
+
+def build_results_payload(
+    model_name: str,
+    naive_record: dict,
+    swap_record: dict,
+    intervention: dict,
+) -> dict:
+    """Assemble the serialized experiment payload written by `main`."""
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "model": model_name,
+        "designs": {"v1_naive": naive_record, "v2_swap": swap_record},
+        "intervention": intervention,
+    }
+
+
 def main() -> int:
     torch.manual_seed(0)
     np.random.seed(0)
@@ -108,8 +141,7 @@ def main() -> int:
     best_layer = full_sweep["best_layer"]
     direction = full_sweep["directions"][best_layer]
 
-    mean_norm = float(np.linalg.norm(swap_train_acts[:, best_layer, :], axis=1).mean())
-    alphas = [round(f * mean_norm, 4) for f in ALPHA_FRACTIONS]
+    mean_norm, alphas = scaled_alphas(swap_train_acts, best_layer, ALPHA_FRACTIONS)
     untrusted_test = [e for e in swap_test if e.trusted == 0]
 
     print(f"\n{'=' * 60}")
@@ -135,12 +167,7 @@ def main() -> int:
         )
 
     RESULTS_DIR.mkdir(exist_ok=True)
-    payload = {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-        "model": MODEL_NAME,
-        "designs": {"v1_naive": naive_record, "v2_swap": swap_record},
-        "intervention": intervention,
-    }
+    payload = build_results_payload(MODEL_NAME, naive_record, swap_record, intervention)
     out = RESULTS_DIR / "results.json"
     out.write_text(json.dumps(payload, indent=2))
     np.save(RESULTS_DIR / "best_direction.npy", direction)
