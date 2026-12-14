@@ -57,6 +57,11 @@ class ProbeTests(unittest.TestCase):
         self.assertEqual(stats["mean_tokens_trusted"], 3.0)
         self.assertEqual(stats["mean_tokens_untrusted"], 0.0)
 
+    def test_majority_baseline_rejects_empty_arrays(self):
+        with self.assertRaises(ValueError):
+            majority_baseline(np.array([], dtype=int), np.array([0, 1]))
+        self.assertAlmostEqual(majority_baseline(np.array([1, 1, 0]), np.array([1, 0, 1, 1])), 0.75)
+
 
 if __name__ == "__main__":
     unittest.main()

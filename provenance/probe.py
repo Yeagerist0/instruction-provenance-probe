@@ -93,6 +93,8 @@ def length_stats(tokenizer, examples: list[Example]) -> dict[str, float]:
 
 
 def majority_baseline(train_y: np.ndarray, test_y: np.ndarray) -> float:
+    if train_y.size == 0 or test_y.size == 0:
+        raise ValueError("train_y and test_y must be non-empty for majority_baseline")
     majority = 1 if train_y.mean() >= 0.5 else 0
     return float((test_y == majority).mean())
 
